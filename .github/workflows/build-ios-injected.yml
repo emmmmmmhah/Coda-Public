@@ -1,0 +1,46 @@
+name: Build iOS IPA with injected dylibs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Build CodaIOS (unsigned)
+        run: |
+          xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION=0.1.702 CURRENT_PROJECT_VERSION=1 \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/ios-dd/Build/Products/Release-iphoneos/CodaIOS.app"
+          mkdir -p "$RUNNER_TEMP/payload/Payload" dist
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/dist/Coda-iOS-0.1.702-unsigned.ipa" Payload)
+
+      - name: Inject dylibs
+        run: |
+          python3 Scripts/inject-dylib.py \
+            dist/Coda-iOS-0.1.702-unsigned.ipa \
+            dylibs/CodaAIStems.dylib \
+            dist/Coda-iOS-0.1.702-AIStems.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Coda-iOS-0.1.702-AIStems
+          path: dist/Coda-iOS-0.1.702-AIStems.ipa
